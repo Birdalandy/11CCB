@@ -3,4 +3,14 @@ Python 字符串与字节
 str--字符串                     bytes--字节序列
 str.encode()       字符串 → 字节
 bytes.decode()     字节 → 字符串
-*（）内一般默认UTF-8编码
+*（）内一般默认UTF-8编码，若用GBK编码，则需要指定
+相关实际应用
+· 用 Python 读文件：
+ data = open("secret.jpg", "rb").read()---读出来就是 bytes，不是字符串。（rb--以二进制模式只读打开文件）
+· 看十六进制：
+ data[:16].hex()---相当于简化版 xxd。（：16--只取前16个字节）
+· 十六进制转回字节：
+  bytes.fromhex("48656c6c6f")
+·找flag字符串：
+  data.find(b"flag") --返回字节索引
+  或先 data.decode(errors="ignore")--遇到无法解码的字节就跳过，得到一个字符串，里面保留所有能识别成文字的字符 
