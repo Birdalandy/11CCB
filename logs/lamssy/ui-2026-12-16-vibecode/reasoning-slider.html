@@ -1,0 +1,1561 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>思考强度 · Deepseek-Flash-1214</title>
+<style>
+  /* 写注释是一个良好习惯， 让你了解AI到底哪里在犯浑
+     也方便你告诉它，哪一行、哪一个模块是有问题的、需要改动的
+     以下注释为AI撰写：                                   */
+
+  /* ============================================================
+     样式结构总览
+     1. 页面背景 / 居中容器 / 主面板
+     2. 思考强度控制区：标题、按钮、滑条、刻度、滑钮、星星层
+     3. 右侧 DeepSeek 模型卡
+     4. 第 5 档全屏紫色滤镜与整页抖动
+     5. Token 用量面板：进度条内部流动层 + 右端喷涌层
+     ============================================================ */
+  * { box-sizing: border-box; }
+  /* 主题色变量：正文墨色、弱化文字、分隔线、绿色与紫色主色 */
+  :root {
+    --ink: #111827;
+    --muted: #7c8aa0;
+    --line: #dfe7f2;
+    --green: #0fa77a;
+    --purple: #8d73df;
+  }
+  html, body { min-height: 100%; }
+  /* 页面整体：纵向 flex 让内容在视口中垂直居中；背景是两层径向光 + 斜向渐变 */
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at 12% 8%, #ffffff 0, transparent 35%),
+      radial-gradient(circle at 92% 94%, #eef5ff 0, transparent 34%),
+      linear-gradient(135deg, #f3f6fb, #edf2f9);
+    position: relative;
+    overflow-x: hidden;
+  }
+  /* 全屏细网格装饰层，固定定位且不拦截鼠标事件 */
+  body:before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    opacity: .45;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(125,150,190,.075) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(125,150,190,.075) 1px, transparent 1px);
+    background-size: 46px 46px;
+    mask-image: linear-gradient(135deg, #000, transparent 80%);
+  }
+  /* 主内容容器：最大宽度 1400px，窄屏自动收缩，左右留白 */
+  .page {
+    position: relative;
+    z-index: 1;
+    width: min(1400px, calc(100vw - 48px));
+    margin: auto;
+    padding: 44px 0 52px;
+  }
+  /* 页面标题区（eyebrow + H1） */
+  .page-head {
+    padding: 0 12px 28px;
+  }
+  .page-head .eyebrow {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 4px;
+    color: #8d9ab8;
+    margin-bottom: 10px;
+  }
+  .page-head h1 {
+    margin: 0 0 10px;
+    font-size: clamp(30px, 4vw, 46px);
+    letter-spacing: -1px;
+    color: #16223a;
+  }
+  .page-head p {
+    margin: 0;
+    color: #7e8da8;
+    font-size: 18px;
+  }
+  /* 主面板网格：第一行左控制区 / 右模型卡，第二行 Token 用量跨满整行 */
+  .panel {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 390px;
+    gap: 30px 38px;
+    align-items: stretch;
+    padding: 48px 54px 50px;
+    border-radius: 38px;
+    background: linear-gradient(180deg, #ffffff, #fcfdff);
+    border: 1px solid rgba(221, 230, 242, .95);
+    box-shadow: 0 30px 70px rgba(35, 64, 112, .15), 0 2px 0 rgba(255,255,255,.85) inset;
+  }
+  /* 左侧控制区允许在网格中收缩，避免长文字把布局撑破 */
+  .control-pane { min-width: 0; }
+  /* 顶部行：强度标题、档位徽章、默认/关闭按钮 */
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-height: 80px;
+  }
+  .label {
+    font-size: clamp(26px, 3vw, 40px);
+    font-weight: 500;
+    letter-spacing: .3px;
+    color: #647084;
+    white-space: nowrap;
+  }
+  .label b {
+    color: #0f172a;
+    font-weight: 800;
+    margin-left: 10px;
+    letter-spacing: .6px;
+  }
+  .level-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 15px;
+    border-radius: 999px;
+    background: #f1f5fb;
+    border: 1px solid #dfe8f3;
+    color: #7486a3;
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  /* 右上角两个按钮的容器，用 margin-left:auto 推到右侧 */
+  .buttons {
+    margin-left: auto;
+    display: flex;
+    gap: 14px;
+    flex: none;
+  }
+  .btn {
+    width: 126px;
+    height: 66px;
+    border-radius: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    font-size: 28px;
+    font-weight: 600;
+    color: #566173;
+    background: linear-gradient(180deg, #f7f8fa, #f0f2f5);
+    border: 1px solid rgba(223, 228, 235, .95);
+    box-shadow: 0 2px 0 rgba(255,255,255,.8) inset;
+    cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+  }
+  .btn:hover { background: linear-gradient(180deg, #fff, #f1f4f8); }
+  .btn:active { transform: translateY(1px) scale(.985); }
+  /* 滑条上方两端文案：左侧「更快」、右侧「更智能」 */
+  .scale {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 30px;
+    padding: 0 2px;
+    height: 52px;
+  }
+  .fast {
+    font-size: 28px;
+    font-weight: 600;
+    color: #8993a6;
+    letter-spacing: 1.2px;
+  }
+  .smart {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--green);
+    letter-spacing: 1.2px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    position: relative;
+    transition: color .25s ease, text-shadow .25s ease;
+  }
+  .smart .mini { width: 24px; height: 24px; display: inline-block; margin-top: -3px; }
+  .is-max .smart { color: #7b3fe4; text-shadow: 0 0 18px rgba(167, 139, 250, .8); }
+  /* 滑条外壳：--p 控制滑钮位置（0~1），--fill 控制绿色填充宽度（百分比） */
+  .bar-wrap {
+    position: relative;
+    margin-top: 16px;
+    height: 98px;
+    --knob: 98px;
+    --p: .5;
+    --fill: 50%;
+  }
+  /* 轨道底层：浅灰底轨 + 圆角 + 内阴影；overflow:hidden 让内部星星层被裁剪 */
+  .track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 11px;
+    height: 76px;
+    border-radius: 999px;
+    background: #d9dde4;
+    box-shadow: 0 10px 22px rgba(50,116,157,.13), 0 1px 0 rgba(255,255,255,.55) inset;
+    overflow: hidden;
+    transition: box-shadow .3s ease, filter .3s ease;
+  }
+  /* 绿色填充层：位于轨道底层之上，宽度由 JS 写入 --fill；最高档切换为紫蓝渐变 */
+  .track-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--fill, 50%);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #16b47b, #0fa56b 56%, #0d9f66);
+    z-index: 1;
+    transition: width .22s cubic-bezier(.2,.85,.25,1), background .3s ease;
+  }
+  .is-max .track {
+    box-shadow: 0 0 0 3px rgba(167,139,250,.26), 0 16px 32px rgba(92,68,190,.28), 0 1px 0 rgba(255,255,255,.38) inset;
+  }
+  .is-max .track-fill {
+    background: linear-gradient(90deg, #22a56c 0%, #3daa9f 42%, #57a5c9 68%, #8d73df 100%);
+  }
+  .track:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.14), transparent 42%, rgba(0,0,0,.06));
+    mix-blend-mode: soft-light;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .track-glow {
+    position: absolute;
+    right: 5%;
+    top: -20px;
+    width: 420px;
+    height: 150px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,255,255,.24), rgba(255,255,255,0));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .3s ease;
+    z-index: 1;
+  }
+  .is-max .track-glow { opacity: 1; }
+  .arrow { display: none; }
+  /* 思考强度滑条的星星层：只画流动粒子，层级 z-index:4 低于滑钮(5)，高于刻度(3) */
+  #starCanvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 4;
+    pointer-events: none;
+  }
+  /* 五个档位的小圆点刻度，位置由 JS 按滑钮中心计算 */
+  .ticks {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 11px;
+    height: 76px;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .tick {
+    position: absolute;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgba(41,55,72,.24);
+    transform: translate(-50%, -50%);
+    transition: all .2s ease;
+  }
+  .tick.active {
+    width: 8px;
+    height: 8px;
+    background: rgba(41,55,72,.26);
+  }
+  /* 白色滑钮：只负责视觉，实际输入由下方透明的 range input 接管 */
+  .knob {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--p) * (100% - var(--knob)));
+    transform: translateY(-50%);
+    width: var(--knob);
+    height: var(--knob);
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 32%, #ffffff 0, #ffffff 58%, #f5f8fc 100%);
+    border: 1px solid rgba(220,226,236,.95);
+    box-shadow: 0 4px 12px rgba(30,41,59,.22), 0 1px 0 rgba(255,255,255,.95) inset;
+    z-index: 5;
+    pointer-events: none;
+    transition: left .22s cubic-bezier(.2,.85,.25,1), box-shadow .25s ease;
+  }
+  .knob:after {
+    content: "";
+    position: absolute;
+    left: 18px;
+    top: 22px;
+    width: 18px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.9);
+    filter: blur(4px);
+    opacity: .7;
+  }
+  .is-max .knob { box-shadow: 0 0 0 6px rgba(196,181,253,.22), 0 6px 20px rgba(72,49,160,.35); }
+  /* 透明原生滑块：覆盖整个 bar-wrap，负责拖动、点击和键盘/无障碍交互 */
+  #levelRange {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 98px;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 6;
+  }
+  .bar-wrap:has(#levelRange:focus-visible) .track {
+    outline: 3px solid rgba(104, 128, 255, .45);
+    outline-offset: 4px;
+  }
+  .level-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 0 2px;
+    color: #8a98b0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .level-note b { color: #5c6e8b; }
+  /* 右侧模型卡区域：与左侧用细竖线分隔 */
+  .model-pane {
+    border-left: 1px solid #e7eef7;
+    padding-left: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* DeepSeek 模型信息卡：头像 + 模型名 + 厂商 + 标签 */
+  .model-card {
+    width: 100%;
+    padding: 22px 18px;
+    border-radius: 26px;
+    background:
+      radial-gradient(circle at 85% 10%, rgba(128, 170, 255, .22), transparent 38%),
+      linear-gradient(145deg, #f5f9ff, #eef4ff);
+    border: 1px solid #d9e5f6;
+    box-shadow: 0 14px 30px rgba(61, 96, 156, .10);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .avatar {
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    flex: none;
+    background: #fff;
+    border: 3px solid #fff;
+    box-shadow: 0 7px 18px rgba(65, 103, 172, .18);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: 5px;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .model-info { min-width: 0; }
+  .model-name {
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 800;
+    color: #1c2d4b;
+    letter-spacing: -.4px;
+    white-space: nowrap;
+  }
+  .provider {
+    margin-top: 9px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #6682a7;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .provider i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4d6bfe;
+    box-shadow: 0 0 0 3px rgba(77,107,254,.14);
+  }
+  .model-meta {
+    margin-top: 18px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    padding: 7px 11px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.72);
+    border: 1px solid #dae6f6;
+    color: #7186a6;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  /* 第 5 档全屏紫色滤镜：出现后只保持 1 秒，再通过 .fade-out 直接淡出消失（不做缩放） */
+  /* Full-screen purple gradient overlay on level 5: show 1s, then disappear */
+  .max-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    pointer-events: none;
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    background:
+      radial-gradient(circle at 18% 18%, rgba(255,255,255,.50), transparent 38%),
+      radial-gradient(circle at 86% 82%, rgba(255,255,255,.42), transparent 42%),
+      linear-gradient(135deg, rgba(167,139,250,.56) 0%, rgba(147,112,255,.38) 42%, rgba(196,132,252,.52) 72%, rgba(124,58,237,.58) 100%);
+    -webkit-backdrop-filter: saturate(1.15) contrast(.98);
+    backdrop-filter: saturate(1.15) contrast(.98);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity .18s ease, visibility .18s ease;
+    overflow: hidden;
+  }
+  .max-overlay.show { opacity: 1; visibility: visible; }
+  .max-overlay.fade-out {
+    opacity: 0;
+    transition: opacity .26s ease;
+  }
+  .page.shake { animation: ui-shake .42s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes ui-shake {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    12% { transform: translate3d(-6px, 3px, 0) rotate(-.35deg); }
+    25% { transform: translate3d(6px, -4px, 0) rotate(.35deg); }
+    38% { transform: translate3d(-5px, 2px, 0) rotate(-.25deg); }
+    52% { transform: translate3d(5px, -2px, 0) rotate(.25deg); }
+    68% { transform: translate3d(-3px, 1px, 0) rotate(-.12deg); }
+    84% { transform: translate3d(2px, -1px, 0) rotate(.08deg); }
+  }
+  /* 滤镜内的背景星点，缓慢漂移制造流动感 */
+  .max-overlay:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 28% 66%, rgba(255,255,255,.28) 0 2px, transparent 3px),
+      radial-gradient(circle at 72% 24%, rgba(255,255,255,.34) 0 2px, transparent 3px),
+      radial-gradient(circle at 84% 70%, rgba(255,255,255,.24) 0 1.5px, transparent 2.5px);
+    background-size: 180px 180px, 230px 230px, 150px 150px;
+    opacity: .55;
+    animation: drift 12s linear infinite;
+  }
+  @keyframes drift { from { transform: translate3d(0,0,0); } to { transform: translate3d(-60px, 36px, 0); } }
+  .overlay-content {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+    transform: translateY(12px) scale(.96);
+    transition: transform .4s cubic-bezier(.2,.8,.2,1);
+  }
+  .max-overlay.show .overlay-content { transform: translateY(0) scale(1); }
+  /* 紫色大字：白色描边/光晕叠在紫色渐变上，保证可读性 */
+  .overlay-title {
+    margin: 0;
+    font-size: clamp(46px, 9vw, 132px);
+    line-height: 1.04;
+    font-weight: 900;
+    letter-spacing: -3px;
+    color: #6d28d9;
+    text-shadow:
+      0 0 1px rgba(255,255,255,.95),
+      0 2px 0 rgba(255,255,255,.85),
+      0 8px 30px rgba(255,255,255,.72),
+      0 0 70px rgba(255,255,255,.6),
+      0 0 110px rgba(168,85,247,.45);
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.018); }
+  }
+  .overlay-sub {
+    margin-top: 22px;
+    color: #7c3aed;
+    font-size: clamp(16px, 2vw, 24px);
+    font-weight: 800;
+    letter-spacing: 3px;
+    text-shadow: 0 1px 12px rgba(255,255,255,.85);
+  }
+  .overlay-stars {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .ov-star {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    opacity: .8;
+    animation: twinkle 2.2s ease-in-out infinite;
+  }
+  @keyframes twinkle {
+    0%, 100% { transform: scale(.75) rotate(0deg); opacity: .35; }
+    50% { transform: scale(1.2) rotate(20deg); opacity: .95; }
+  }
+  /* ============================================================
+     Token 用量面板
+     层级从下到上：
+       .token-fill (z-index:1)        进度填充
+       #tokenFlowCanvas (z-index:2)   条内星星/小点，被 .token-bar 圆角裁剪
+       .token-shine (z-index:2, DOM 后) 扫光
+       .token-ticks (z-index:3)       进度条刻度遮罩
+       #leakCanvas (z-index:8)        右端喷涌层，可飞出面板外
+     ============================================================ */
+  /* Token usage meter */
+  .token-pane {
+    position: relative;
+    overflow: visible;
+    grid-column: 1 / -1;
+    padding: 24px 28px 20px;
+    border-radius: 24px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(136, 167, 255, .12), transparent 34%),
+      linear-gradient(145deg, #f8fbff, #f2f6fd);
+    border: 1px solid #dce7f5;
+    box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 8px 20px rgba(65, 98, 150, .045);
+    transition: border-color .3s ease, box-shadow .3s ease;
+  }
+  /* 右端喷涌 canvas：覆盖 Token 面板并向右/下延伸，专门画飞出进度条的黑色字母、星星和小点 */
+  #leakCanvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(100% + 240px);
+    height: 360px;
+    z-index: 8;
+    pointer-events: none;
+  }
+  .is-max .token-pane {
+    border-color: rgba(167, 139, 250, .42);
+    box-shadow: 0 0 0 3px rgba(167, 139, 250, .10), 0 1px 0 rgba(255,255,255,.95) inset;
+  }
+  /* Token 面板标题行：左侧标题，右侧速率/倍率/累计用量 */
+  .token-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .token-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2.8px;
+    color: #97a6bf;
+    margin-bottom: 4px;
+  }
+  .token-title {
+    font-size: 21px;
+    font-weight: 800;
+    color: #223553;
+    letter-spacing: .2px;
+  }
+  .token-readout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  /* 实时速率胶囊：消耗中绿色、最低档冷却中蓝色、最高档紫色 */
+  .rate-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid #dbe6f4;
+    color: #617898;
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    transition: color .25s ease, border-color .25s ease, background .25s ease;
+  }
+  .rate-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #c5cfdd;
+    flex: none;
+    transition: background .25s ease, box-shadow .25s ease;
+  }
+  .rate-pill.active {
+    color: #0a8a61;
+    border-color: #bfe7d8;
+    background: #f4fffa;
+  }
+  .rate-pill.active .rate-dot {
+    background: #10ad76;
+    box-shadow: 0 0 0 4px rgba(16, 173, 118, .13);
+    animation: ratePulse 1.1s ease-in-out infinite;
+  }
+  .is-max .rate-pill.active {
+    color: #6d3fd4;
+    border-color: #d8c8fb;
+    background: #fbf8ff;
+  }
+  .is-max .rate-pill.active .rate-dot {
+    background: #8d73df;
+    box-shadow: 0 0 0 4px rgba(141, 115, 223, .16);
+  }
+  @keyframes ratePulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.25); opacity: .7; }
+  }
+  .mult-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    min-width: 48px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: #edf4ff;
+    border: 1px solid #d8e5fa;
+    color: #5b76a5;
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .token-value {
+    margin-left: 4px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #7c8da6;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .token-value b {
+    font-size: 23px;
+    font-weight: 800;
+    color: #1a2b46;
+    letter-spacing: -.3px;
+  }
+  .token-value small {
+    font-size: 13px;
+    font-weight: 600;
+    color: #8d9db4;
+  }
+  /* Token 进度条轨道：浅灰底、圆角、内阴影 */
+  .token-bar {
+    position: relative;
+    height: 26px;
+    border-radius: 999px;
+    background: #e8eef6;
+    border: 1px solid #dbe4f0;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(50, 82, 132, .08) inset;
+  }
+  /* 未满时的进度填充：整条是绿→黄→红渐变，通过 JS 的 background-size 按当前百分比截取显示。满后由 :before 交叉淡入紫蓝渐变 */
+  .token-fill {
+    position: relative;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22c55e 0%, #84cc16 28%, #facc15 55%, #fb923c 78%, #ef4444 100%);
+    background-repeat: no-repeat;
+    background-position: left center;
+    box-shadow: 0 0 16px rgba(94, 132, 218, .22);
+    z-index: 1;
+  }
+  .token-fill:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #13ab74 0%, #3aa9b4 38%, #7c6be0 70%, #cf66f0 100%);
+    opacity: 0;
+    transition: opacity .35s ease;
+    pointer-events: none;
+  }
+  .token-fill:after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: 50%;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fff;
+    transform: translateY(-50%);
+    box-shadow: 0 0 12px rgba(255, 255, 255, .95);
+    opacity: .92;
+  }
+  /* 进度条上的斜向扫光动画 */
+  .token-shine {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 0 36%, rgba(255,255,255,.42) 48%, transparent 62%);
+    transform: translateX(-120%);
+    animation: tokenShine 2.6s linear infinite;
+  }
+  @keyframes tokenShine {
+    to { transform: translateX(120%); }
+  }
+  .token-ticks {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    opacity: .35;
+    background: repeating-linear-gradient(90deg, transparent 0 9.7%, rgba(255,255,255,.85) 9.7% 10%);
+  }
+  /* 条内流动 canvas：和进度条等宽高，被 overflow:hidden + 圆角裁剪，不会跑出条外 */
+  #tokenFlowCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+  }
+  /* 进度条下方说明：百分比 / 额度 / 状态 */
+  .token-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 9px;
+    color: #94a3b8;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .token-foot #tokenStatus { color: #6f84a1; }
+  .is-max .token-foot #tokenStatus { color: #7c4ed6; }
+  .rate-pill.decay {
+    color: #2f7fb4;
+    border-color: #c8e1f4;
+    background: #f5fbff;
+  }
+  .rate-pill.decay .rate-dot {
+    background: #4da9e8;
+    box-shadow: 0 0 0 4px rgba(77, 169, 232, .15);
+    animation: ratePulse 1.1s ease-in-out infinite;
+  }
+  .is-overflow .token-fill {
+    box-shadow: 0 0 22px rgba(163, 100, 255, .55);
+  }
+  .is-overflow .token-fill:before { opacity: 1; }
+  /* 爆表状态：进度条脉冲发光、填充渐变为紫蓝、状态文字变紫 */
+  .is-overflow .token-bar {
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, .20), 0 0 18px rgba(155, 105, 255, .28);
+    animation: overflowPulse 1.05s ease-in-out infinite;
+  }
+  .is-overflow .token-foot #tokenPercent,
+  .is-overflow .token-foot #tokenStatus { color: #7c3aed; }
+  @keyframes overflowPulse {
+    0%, 100% { filter: saturate(1); }
+    50% { filter: saturate(1.28) brightness(1.04); }
+  }
+  /* 窄屏布局：模型卡移到滑条下方，Token 面板仍然跨满整行 */
+  @media (max-width: 980px) {
+    .page { width: min(760px, calc(100vw - 28px)); padding-top: 34px; }
+    .panel { grid-template-columns: 1fr; gap: 28px; padding: 30px 26px 32px; }
+    .model-pane { border-left: 0; border-top: 1px solid #e7eef7; padding: 26px 0 0; }
+    .model-card { max-width: 420px; margin: 0 auto; }
+    .top { flex-wrap: wrap; row-gap: 16px; }
+    .buttons { margin-left: 0; }
+    .btn { width: 98px; height: 54px; font-size: 22px; border-radius: 17px; }
+    .bar-wrap { --knob: 78px; height: 82px; }
+    .track, .ticks { top: 8px; height: 64px; }
+    #levelRange { height: 82px; }
+    .knob { height: var(--knob); width: var(--knob); }
+    .label { font-size: 28px; }
+    .fast, .smart { font-size: 22px; }
+  }
+  /* 系统开启“减少动态效果”时，尽量关闭动画与过渡 */
+  @media (prefers-reduced-motion: reduce) {
+    *, *:before, *:after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+  <!-- 页面主体：思考强度滑条 + 模型信息卡 + Token 用量面板 -->
+  <main class="page">
+    <!-- 页面标题 -->
+    <header class="page-head">
+      <div class="eyebrow">REASONING LEVEL</div>
+      <h1>思考强度</h1>
+    </header>
+
+    <!-- 主面板 -->
+    <section class="panel" aria-label="思考强度调节">
+      <!-- 左侧：五档思考强度控制区 -->
+      <div class="control-pane">
+        <div class="top">
+          <div class="label">强度:<b id="strengthName">高</b></div>
+          <span class="level-badge" id="levelBadge">3 / 5</span>
+          <div class="buttons">
+            <button class="btn" id="resetBtn" type="button">默认</button>
+            <button class="btn" id="offBtn" type="button">关闭</button>
+          </div>
+        </div>
+
+        <div class="scale">
+          <div class="fast">更快</div>
+          <div class="smart">
+            <svg class="mini" viewBox="0 0 30 30" aria-hidden="true"><defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#27c48e"/><stop offset="1" stop-color="#7d8bff"/></linearGradient></defs><path d="M15 1.8c1.1 7.5 4.7 11.1 12.2 12.2-7.5 1.1-11.1 4.7-12.2 12.2C13.9 18.7 10.3 15.1 2.8 14 10.3 12.9 13.9 9.3 15 1.8Z" fill="url(#mg)"/></svg>
+            更智能
+          </div>
+        </div>
+
+        <!-- 滑条组合层：底层 .track（含填充/星星/刻度） + 白色滑钮 + 透明 input -->
+        <div class="bar-wrap" id="barWrap">
+          <div class="track">
+            <div class="track-fill"></div>
+            <div class="track-glow"></div>
+            <div class="ticks" id="ticks" aria-hidden="true"></div>
+            <canvas id="starCanvas" aria-hidden="true"></canvas>
+          </div>
+          <div class="knob" id="knob"></div>
+          <input id="levelRange" type="range" min="1" max="5" step="1" value="3"
+                 aria-label="思考强度，五档" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3" aria-valuetext="高">
+        </div>
+
+        <div class="level-note">
+          <span>当前档位：<b id="levelText">第 3 档 · 高</b></span>
+          <span id="tipText">拖到第 5 档试试看 owo</span>
+        </div>
+      </div>
+
+      <!-- 右侧：模型卡片（头像从 DeepSeek 官网 favicon 外链加载） -->
+      <aside class="model-pane" aria-label="当前模型">
+        <div class="model-card">
+          <div class="avatar" title="深度求索"><img src="https://www.deepseek.com/favicon.ico" alt="深度求索" referrerpolicy="no-referrer"></div>
+          <div class="model-info">
+            <div class="model-name">Deepseek-Flash-1214</div>
+            <div class="provider"><i></i>深度求索</div>
+            <div class="model-meta">
+              <span class="chip">思考模式</span>
+              <span class="chip" id="modelLevelChip">第 3 档</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 下方跨整行：Token 使用量进度条 -->
+      <div class="token-pane" aria-label="Token 使用量">
+        <div class="token-head">
+          <div>
+            <div class="token-kicker">TOKEN USAGE</div>
+            <div class="token-title">Token 使用量</div>
+          </div>
+          <div class="token-readout">
+            <span class="rate-pill" id="ratePill"><i class="rate-dot"></i><span id="rateText">0.0 万/s</span></span>
+            <span class="mult-pill" id="multPill">×2</span>
+            <span class="token-value"><b id="tokenUsed">0.00</b> <small>万 / 1,000 万</small></span>
+          </div>
+        </div>
+        <div class="token-bar" id="tokenBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="token-fill" id="tokenFill"></div>
+          <!-- 进度条内部流动层：星星和小点从左侧慢慢流向右侧，被进度条圆角裁剪 -->
+          <canvas id="tokenFlowCanvas" aria-hidden="true"></canvas>
+          <div class="token-shine"></div>
+          <div class="token-ticks"></div>
+        </div>
+        <div class="token-foot">
+          <span id="tokenPercent">0.0%</span>
+          <span>白饭额度 1,000 万 Token</span>
+          <span id="tokenStatus">消耗中</span>
+        </div>
+        <!-- 最上层喷涌画布：从进度条右端飞出的黑色 token 字母、星星和小点 -->
+        <canvas id="leakCanvas" aria-hidden="true"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <!-- 第 5 档全屏紫色滤镜：出现 1 秒后直接淡出消失 -->
+  <div class="max-overlay" id="maxOverlay" aria-hidden="true">
+    <div class="overlay-stars" id="overlayStars"></div>
+    <div class="overlay-content">
+      <h2 class="overlay-title">更快消耗你的白饭</h2>
+      <div class="overlay-sub">Deepseek-Flash-1214 · 深度求索</div>
+    </div>
+  </div>
+
+<script>
+/*
+ * JavaScript 结构总览
+ * ------------------------------------------------------------
+ * 1. LEVELS / RATE_MULT / TOKEN_QUOTA：档位名称、消耗倍率、额度
+ * 2. updateUI()：同步标题、徽章、滑条位置、最高档全屏动画
+ * 3. 三块 canvas：
+ *      #starCanvas       思考强度滑条内的星星/小点流动
+ *      #tokenFlowCanvas  Token 进度条内的星星/小点流动
+ *      #leakCanvas       右端喷涌的黑色 token 字母、星星、小点
+ * 4. loop(now)：统一用 dt 驱动 Token 消耗、最低档衰减和全部粒子
+ *
+ * 所有 Token 数值在内部都用“个”计算，显示时除以 10000 显示为“万”。
+ */
+(() => {
+  // 五档名称与提示文案：seq 下标 0~4 对应 1~5 档
+  // 注意：第 1 档是“低”，从第 2 档“中”才开始消耗 Token
+  const LEVELS = [
+    { name: '低', note: '更快，几乎不费白饭' },
+    { name: '中', note: '稍微想一点' },
+    { name: '高', note: '日常够用' },
+    { name: '更高', note: '认真动脑' },
+    { name: '最高', note: '白饭高速燃烧中' }
+  ];
+
+  // DOM 引用：滑条控制区与 Token 面板元素
+  const range = document.getElementById('levelRange');
+  const barWrap = document.getElementById('barWrap');
+  const ticks = document.getElementById('ticks');
+  const strengthName = document.getElementById('strengthName');
+  const levelBadge = document.getElementById('levelBadge');
+  const levelText = document.getElementById('levelText');
+  const tipText = document.getElementById('tipText');
+  const modelLevelChip = document.getElementById('modelLevelChip');
+  const resetBtn = document.getElementById('resetBtn');
+  const offBtn = document.getElementById('offBtn');
+
+  const ratePill = document.getElementById('ratePill');
+  const rateText = document.getElementById('rateText');
+  const multPill = document.getElementById('multPill');
+  const tokenUsedEl = document.getElementById('tokenUsed');
+  const tokenPercentEl = document.getElementById('tokenPercent');
+  const tokenStatusEl = document.getElementById('tokenStatus');
+  const tokenBarEl = document.getElementById('tokenBar');
+  const tokenFillEl = document.getElementById('tokenFill');
+  const tokenPaneEl = document.querySelector('.token-pane');
+
+  // Token 规则常量：
+  // - 额度 1000 万；
+  // - 倍率数组下标为档位：低=0、中=1、高=2、更高=4、最高=16；
+  // - 最低档等待 5 秒后按 e^(-ln2·t) 衰减，即每秒剩一半。
+  const TOKEN_QUOTA = 1000 * 10000; // 1000 万 Token
+  const RATE_MULT = [0, 0, 1, 2, 4, 16];
+  const DECAY_LAMBDA = Math.LN2; // 最低档 5 秒后每秒指数减半
+  let tokenUsed = 0;
+  let tokenBaseRate = 1 + Math.random() * 9; // 1.0 - 10.0 万/s
+  let tokenRateAcc = 0;
+  let tokenStatusCache = '';
+  let lowIdle = 0;
+  let decayActive = false;
+  let zeroed = false;
+  let lastOverflow = false;
+
+  // 五个档位刻度（对齐滑钮中心）
+  for (let i = 0; i < 5; i++) {
+    const t = document.createElement('span');
+    t.className = 'tick';
+    t.dataset.level = String(i + 1);
+    const p = i / 4;
+    const offset = (0.5 - p) * 98;
+    t.style.left = `calc(${(p * 100).toFixed(2)}% + ${offset.toFixed(1)}px)`;
+    ticks.appendChild(t);
+  }
+
+  // 封面上的装饰星星
+  // 全屏滤镜里的装饰星星：随机位置、大小、闪烁节奏，只生成一次
+  const overlayStars = document.getElementById('overlayStars');
+  const starColors = ['#ffffff', '#f5e8ff', '#fff3bf', '#d8ccff'];
+  for (let i = 0; i < 22; i++) {
+    const s = document.createElement('span');
+    s.className = 'ov-star';
+    s.style.left = (Math.random() * 96 + 2) + '%';
+    s.style.top = (Math.random() * 92 + 2) + '%';
+    const size = (Math.random() * 16 + 8).toFixed(0) + 'px';
+    s.style.width = size;
+    s.style.height = size;
+    s.style.animationDelay = (-Math.random() * 2.2).toFixed(2) + 's';
+    s.style.animationDuration = (1.7 + Math.random() * 1.7).toFixed(2) + 's';
+    const c = starColors[Math.floor(Math.random() * starColors.length)];
+    s.innerHTML = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M12 1.5c1.2 6.8 3.7 9.3 10.5 10.5-6.8 1.2-9.3 3.7-10.5 10.5C10.8 15.7 8.3 13.2 1.5 12 8.3 10.8 10.8 8.3 12 1.5Z" fill="' + c + '"/></svg>';
+    overlayStars.appendChild(s);
+  }
+
+  // 最高档动画状态：全屏滤镜计时器，以及整页抖动用的 .page 引用
+  const maxOverlay = document.getElementById('maxOverlay');
+  const pageEl = document.querySelector('.page');
+  let overlayHideTimer = null;
+  let overlayCleanupTimer = null;
+
+  // 清理滤镜的 1 秒等待定时器与淡出后的清理定时器，防止连续切换档位时旧定时器误关新滤镜
+  function clearOverlayTimers() {
+    if (overlayHideTimer) { clearTimeout(overlayHideTimer); overlayHideTimer = null; }
+    if (overlayCleanupTimer) { clearTimeout(overlayCleanupTimer); overlayCleanupTimer = null; }
+  }
+
+  // 立即收起全屏滤镜：切到非最高档或重复触发时调用
+  function hideMaxOverlay() {
+    clearOverlayTimers();
+    maxOverlay.classList.remove('show', 'fade-out');
+    maxOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  // 最高档瞬间抖动整页：移除类名后强制重排，保证每次进入第 5 档都能重新播放动画
+  function shakeUI() {
+    pageEl.classList.remove('shake');
+    void pageEl.offsetWidth;
+    pageEl.classList.add('shake');
+  }
+
+  // 播放最高档全屏滤镜：显示完整画面 1000ms → 加 .fade-out 淡出 260ms → 清理隐藏
+  function playMaxOverlay() {
+    clearOverlayTimers();
+    maxOverlay.classList.remove('show', 'fade-out');
+    // 重新触发出现动画
+    void maxOverlay.offsetWidth;
+    maxOverlay.classList.add('show');
+    maxOverlay.setAttribute('aria-hidden', 'false');
+    overlayHideTimer = setTimeout(() => {
+      maxOverlay.classList.add('fade-out');
+      overlayCleanupTimer = setTimeout(() => {
+        maxOverlay.classList.remove('show', 'fade-out');
+        maxOverlay.setAttribute('aria-hidden', 'true');
+      }, 300);
+    }, 1000);
+  }
+
+  let currentLevel = 3;
+
+  // 统一刷新 UI：档位标题、徽章、滑条位置/填充、刻度高亮、Token 倍率、最高档特效
+  // 参数 level 为 1~5 的整数
+  function updateUI(level) {
+    const wasMax = currentLevel === 5;
+    currentLevel = level;
+    const p = (level - 1) / 4;
+    const info = LEVELS[level - 1];
+    barWrap.style.setProperty('--p', String(p));
+    barWrap.style.setProperty('--fill', (p * 100).toFixed(2) + '%');
+    strengthName.textContent = info.name;
+    levelBadge.textContent = `${level} / 5`;
+    levelText.textContent = `第 ${level} 档 · ${info.name}`;
+    modelLevelChip.textContent = `第 ${level} 档`;
+    range.setAttribute('aria-valuenow', String(level));
+    range.setAttribute('aria-valuetext', info.name);
+    document.querySelectorAll('.tick').forEach(t => {
+      t.classList.toggle('active', Number(t.dataset.level) === level);
+    });
+    const isMax = level === 5;
+    document.body.classList.toggle('is-max', isMax);
+    tipText.textContent = isMax ? '白饭燃烧中…' : info.note;
+    ratePill.classList.toggle('active', level >= 2);
+    multPill.textContent = '×' + RATE_MULT[level];
+    if (level >= 2) {
+      // 切档时重新抽取一次基础速率；停在中档以上则每秒重新抽取
+      tokenRateAcc = 0;
+      tokenBaseRate = 1 + Math.random() * 9;
+    }
+    if (isMax && !wasMax) {
+      spawnBurst();
+      playMaxOverlay();
+      shakeUI();
+    }
+    if (!isMax) {
+      hideMaxOverlay();
+      particles.length = 0;
+    }
+  }
+
+  // 滑条交互：拖动/点击时只响应档位变化，避免重复触发特效
+  range.addEventListener('input', () => {
+    const level = Math.max(1, Math.min(5, Number(range.value)));
+    if (level === currentLevel) return;
+    updateUI(level);
+  });
+  // “默认”回到第 3 档“高”；“关闭”回到第 1 档“低”（暂停消耗，5 秒后开始衰减）
+  resetBtn.addEventListener('click', () => {
+    range.value = '3';
+    updateUI(3);
+  });
+  offBtn.addEventListener('click', () => {
+    range.value = '1';
+    updateUI(1);
+  });
+
+  // ============================================================
+  // 图层 A：思考强度滑条内的星星 canvas（#starCanvas）
+  // 只在最高档产生粒子：从左向右流动，进入滑条时淡入、靠近右端时淡出
+  // ============================================================
+  // 星星流动 canvas
+  const canvas = document.getElementById('starCanvas');
+  const ctx = canvas.getContext('2d');
+  let cw = 0, ch = 0, dpr = 1;
+  let particles = [];
+  let lastTime = 0;
+  let spawnAcc = 0;
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cw = Math.max(1, rect.width);
+    ch = Math.max(1, rect.height);
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ============================================================
+  // 图层 B：Token 进度条内部的星星/小点流动 canvas（#tokenFlowCanvas）
+  // 位于进度条内部，被进度条圆角裁剪，不直接飞出条外
+  // ============================================================
+  // 渐变条内星星/小点流动 canvas（裁剪在进度条内，位于刻度之下）
+  const tokenFlowCanvas = document.getElementById('tokenFlowCanvas');
+  const tokenFlowCtx = tokenFlowCanvas.getContext('2d');
+  let tokenFlowCw = 0, tokenFlowCh = 0, tokenFlowDpr = 1;
+
+  // ============================================================
+  // 图层 C：Token 右端喷涌 canvas（#leakCanvas）
+  // 位于整个 Token 面板最上层，负责飞出进度条后的字母/星星/小点
+  // canvas 宽度比 Token 面板多 240px，方便粒子向右侧飞出
+  // ============================================================
+  // Token 爆表漏水 canvas（字母 + 星星/小点从进度条右端喷涌，浮在最上层）
+  const leakCanvas = document.getElementById('leakCanvas');
+  const leakCtx = leakCanvas.getContext('2d');
+  let leakCw = 0, leakCh = 0, leakDpr = 1;
+  let leakParticles = [];
+  let leakAcc = 0;
+  let starFlow = [];
+  let flowAcc = 0;
+  let leakBar = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  const LEAK_COLORS = ['#ffffff', '#fff3bf', '#c4b5fd', '#93c5fd', '#86efac', '#f0abfc', '#a78bfa'];
+
+  function measureLeakBar() {
+    const br = tokenBarEl.getBoundingClientRect();
+    const pr = tokenPaneEl.getBoundingClientRect();
+    leakBar = {
+      left: br.left - pr.left,
+      top: br.top - pr.top,
+      right: br.right - pr.left,
+      bottom: br.bottom - pr.top,
+      width: br.width,
+      height: br.height,
+    };
+  }
+
+  function resizeTokenFlowCanvas() {
+    const rect = tokenFlowCanvas.getBoundingClientRect();
+    tokenFlowDpr = Math.min(window.devicePixelRatio || 1, 2);
+    tokenFlowCw = Math.max(1, rect.width);
+    tokenFlowCh = Math.max(1, rect.height);
+    tokenFlowCanvas.width = Math.round(tokenFlowCw * tokenFlowDpr);
+    tokenFlowCanvas.height = Math.round(tokenFlowCh * tokenFlowDpr);
+    tokenFlowCtx.setTransform(tokenFlowDpr, 0, 0, tokenFlowDpr, 0, 0);
+  }
+
+  function resizeLeakCanvas() {
+    const rect = leakCanvas.getBoundingClientRect();
+    leakDpr = Math.min(window.devicePixelRatio || 1, 2);
+    leakCw = Math.max(1, rect.width);
+    leakCh = Math.max(1, rect.height);
+    leakCanvas.width = Math.round(leakCw * leakDpr);
+    leakCanvas.height = Math.round(leakCh * leakDpr);
+    leakCtx.setTransform(leakDpr, 0, 0, leakDpr, 0, 0);
+    measureLeakBar();
+  }
+
+  function resizeAllCanvases() {
+    resizeCanvas();
+    resizeTokenFlowCanvas();
+    resizeLeakCanvas();
+  }
+  resizeAllCanvases();
+  window.addEventListener('resize', resizeAllCanvases);
+
+  // 生成滑条内的一颗流动粒子：约 76% 是四角星，约 24% 是小光点
+  function makeParticle(x, y, speedBoost = 0) {
+    const colors = ['#ffffff', '#fff7cf', '#e9dcff', '#dffaff'];
+    return {
+      x: x !== undefined ? x : Math.random() * cw * 0.6,
+      y: y !== undefined ? y : ch * (0.28 + Math.random() * 0.44),
+      vx: (84 + Math.random() * 132 + speedBoost) * (1 + Math.random() * 0.45),
+      vy: (Math.random() - 0.5) * 10,
+      size: 2.5 + Math.random() * 6.2,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      alpha: 0.72 + Math.random() * 0.28,
+      seed: Math.random() * Math.PI * 2,
+      wobble: Math.random() * 1.2 + 0.4,
+      star: Math.random() > 0.24
+    };
+  }
+
+  // 进入最高档时在滑条内先撒一批星星，随后由主循环持续补充
+  function spawnBurst() {
+    if (!cw || !ch) resizeCanvas();
+    for (let i = 0; i < 28; i++) {
+      const p = makeParticle(Math.random() * cw, ch * (0.2 + Math.random() * 0.6), 40);
+      particles.push(p);
+    }
+  }
+
+  // 在思考强度滑条 canvas 上画一颗带辉光的四角星
+  function drawStar(x, y, r, color, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = r * 2.8;
+    ctx.beginPath();
+    const inner = r * 0.28;
+    for (let i = 0; i < 8; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 4;
+      const rad = i % 2 === 0 ? r : inner;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 在思考强度滑条 canvas 上画一个带辉光的小圆点
+  function drawDot(x, y, r, color, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = r * 3;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 生成一个即将从 Token 进度条右端喷出的黑色单字母：t/o/k/e/n 五选一随机
+  function makeLeakParticle() {
+    return {
+      kind: 'letter',
+      text: ['t', 'o', 'k', 'e', 'n'][Math.floor(Math.random() * 5)],
+      // 单个字母从进度条右端喷涌而出
+      x: leakBar.right - Math.random() * 10,
+      y: leakBar.top + leakBar.height * (0.28 + Math.random() * 0.52),
+      vx: 26 + Math.random() * 138,
+      vy: -128 + Math.random() * 150,
+      gravity: 280 + Math.random() * 145,
+      size: 14 + Math.random() * 13,
+      color: '#111827',
+      alpha: 0.78 + Math.random() * 0.22,
+      age: 0,
+      life: 1.5 + Math.random() * 1.4,
+      rotation: Math.random() * Math.PI * 2,
+      rotVel: (Math.random() - 0.5) * 6.2,
+      seed: Math.random() * Math.PI * 2,
+    };
+  }
+
+  // 生成 Token 进度条内从左向右流动的粒子：约 74% 星星、26% 小点
+  // 速度控制在“慢慢过来”的范围，坐标使用 #tokenFlowCanvas 内部坐标系
+  function makeFlowStar() {
+    const kind = Math.random() < 0.26 ? 'dot' : 'star';
+    const color = LEAK_COLORS[Math.floor(Math.random() * LEAK_COLORS.length)];
+    const y = tokenFlowCh * (0.22 + Math.random() * 0.56);
+    return {
+      kind,
+      x: -8 - Math.random() * 22,
+      baseY: y,
+      vx: 118 + Math.random() * 96,
+      size: kind === 'dot' ? 2.2 + Math.random() * 2.8 : 4.5 + Math.random() * 6.5,
+      color,
+      alpha: kind === 'dot' ? 0.6 + Math.random() * 0.25 : 0.72 + Math.random() * 0.28,
+      age: 0,
+      seed: Math.random() * Math.PI * 2,
+      rotation: Math.random() * Math.PI * 2,
+      rotVel: (Math.random() - 0.5) * 2.6,
+    };
+  }
+
+  // 当条内流动粒子到达右端时，转换成飞出条外的自由粒子（星星或小点）
+  function makeLeakStarOrDot(x, y, color, size, kind) {
+    return {
+      kind,
+      x,
+      y,
+      vx: 30 + Math.random() * 135,
+      vy: -94 + Math.random() * 158,
+      gravity: 280 + Math.random() * 145,
+      size,
+      color,
+      alpha: 0.8 + Math.random() * 0.2,
+      age: 0,
+      life: 1.6 + Math.random() * 1.3,
+      rotation: Math.random() * Math.PI * 2,
+      rotVel: (Math.random() - 0.5) * 5.6,
+      seed: Math.random() * Math.PI * 2,
+    };
+  }
+
+  // 通用四角星绘制函数：可复用于条内流动层和右端喷涌层
+  function drawGlowStar(c, x, y, r, color, rotation, alpha) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rotation);
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.shadowColor = color;
+    c.shadowBlur = r * 2.8;
+    c.beginPath();
+    const inner = r * 0.28;
+    for (let i = 0; i < 8; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 4;
+      const rad = i % 2 === 0 ? r : inner;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+
+  // 通用小光点绘制函数：可复用于条内流动层和右端喷涌层
+  function drawGlowDot(c, x, y, r, color, alpha) {
+    c.save();
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.shadowColor = color;
+    c.shadowBlur = r * 3.1;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  // 绘制喷出的黑色 token 字母：白色弱光晕保证在彩色进度条上也能看清
+  function drawLeakLetter(p, alpha) {
+    leakCtx.save();
+    leakCtx.translate(p.x, p.y);
+    leakCtx.rotate(p.rotation);
+    leakCtx.globalAlpha = alpha;
+    leakCtx.fillStyle = p.color;
+    leakCtx.shadowColor = 'rgba(255,255,255,.85)';
+    leakCtx.shadowBlur = 5;
+    leakCtx.font = `900 ${p.size}px "Segoe UI", "Microsoft YaHei UI", sans-serif`;
+    leakCtx.textAlign = 'center';
+    leakCtx.textBaseline = 'middle';
+    leakCtx.fillText(p.text, 0, 0);
+    leakCtx.restore();
+  }
+
+  function loop(now) {
+    if (!lastTime) lastTime = now;
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    // 计算本帧的 Token 消耗/衰减：
+    // 1) 第 2~5 档：每秒重新抽一次基础速率（1.0~10.0 万/s），再乘以档位倍率并累加
+    // 2) 第 1 档：先等 5 秒（lowIdle），之后按指数衰减每秒减半，低于 100 Token 归零
+    // Token 使用量：中档起消耗，高 ×2、更高 ×4、最高 ×16；最低档 5 秒后指数减少到 0
+    const mult = RATE_MULT[currentLevel] || 0;
+    let tokenRate = 0;
+    if (currentLevel >= 2) {
+      lowIdle = 0;
+      decayActive = false;
+      zeroed = false;
+      tokenRateAcc += dt;
+      if (tokenRateAcc >= 1) {
+        tokenRateAcc -= 1;
+        tokenBaseRate = 1 + Math.random() * 9;
+      }
+      tokenUsed += tokenBaseRate * mult * 10000 * dt;
+      tokenRate = tokenBaseRate * mult;
+    } else {
+      tokenRateAcc = 0;
+      if (tokenUsed > 0) {
+        lowIdle += dt;
+        if (lowIdle >= 5) {
+          decayActive = true;
+          tokenRate = -(tokenUsed / 10000) * DECAY_LAMBDA;
+          tokenUsed *= Math.exp(-DECAY_LAMBDA * dt);
+          if (tokenUsed < 100) {
+            tokenUsed = 0;
+            decayActive = false;
+            zeroed = true;
+            tokenRate = 0;
+          }
+        } else {
+          decayActive = false;
+        }
+      } else {
+        decayActive = false;
+      }
+    }
+
+    const usedWan = tokenUsed / 10000;
+    const pctRaw = tokenUsed / TOKEN_QUOTA * 100;
+    const pct = Math.min(100, pctRaw);
+    const overflowing = tokenUsed >= TOKEN_QUOTA;
+    // 同步 Token 面板显示：
+    // - 进度条宽度最大 100%
+    // - 未满时 background-size 按当前百分比放大，让固定绿黄红渐变只露出前面一段
+    // - 满/爆表时 background-size 恢复正常，并通过 .is-overflow 叠加紫蓝渐变和喷涌效果
+    tokenFillEl.style.width = pct.toFixed(2) + '%';
+    if (overflowing) {
+      tokenFillEl.style.backgroundSize = '100% 100%';
+    } else {
+      tokenFillEl.style.backgroundSize = (10000 / Math.max(pct, 0.01)).toFixed(2) + '% 100%';
+    }
+    tokenUsedEl.textContent = usedWan.toFixed(2);
+    tokenPercentEl.textContent = pctRaw.toFixed(1) + '%';
+    tokenBarEl.setAttribute('aria-valuenow', pct.toFixed(1));
+    const rateStr = (tokenRate < 0 ? '-' : '') + Math.abs(tokenRate).toFixed(1) + ' 万/s';
+    if (rateText.textContent !== rateStr) rateText.textContent = rateStr;
+    ratePill.classList.toggle('active', currentLevel >= 2);
+    ratePill.classList.toggle('decay', currentLevel === 1 && decayActive);
+
+    let status;
+    if (overflowing) status = '爆表中';
+    else if (currentLevel === 1) {
+      if (decayActive) status = '指数减少中';
+      else if (zeroed) status = '已归零';
+      else status = '已暂停';
+    } else {
+      status = currentLevel === 5 ? '高速燃烧中' : '消耗中';
+    }
+    if (status !== tokenStatusCache) {
+      tokenStatusCache = status;
+      tokenStatusEl.textContent = status;
+    }
+
+    // 检测“爆表”状态切换：首次爆表时重新量一次进度条位置；
+    // 退出爆表（最低档衰减到额度以下）时清掉仍在条内流动的星星
+    if (overflowing !== lastOverflow) {
+      lastOverflow = overflowing;
+      document.body.classList.toggle('is-overflow', overflowing);
+      if (overflowing) {
+        measureLeakBar();
+      } else {
+        starFlow.length = 0;
+        flowAcc = 0;
+      }
+    }
+
+    // 爆表期间持续发射：
+    // - 每帧按 54/s 的速度生成黑色 token 单字母，从右端飞出
+    // - 每帧按 12/s 的速度在进度条左端生成星星/小点，让它们慢慢向右流动
+    if (overflowing) {
+      leakAcc += dt * 54;
+      while (leakAcc >= 1) {
+        leakAcc -= 1;
+        leakParticles.push(makeLeakParticle());
+      }
+      flowAcc += dt * 12;
+      while (flowAcc >= 1) {
+        flowAcc -= 1;
+        starFlow.push(makeFlowStar());
+      }
+    } else {
+      leakAcc = 0;
+      flowAcc = 0;
+    }
+
+    // 最高档：思考强度滑条内持续生成星星/小点，从左向右流动
+    if (currentLevel === 5) {
+      spawnAcc += dt;
+      const rate = 0.028;
+      while (spawnAcc > rate) {
+        spawnAcc -= rate;
+        // 从左侧进入，沿滑条向右流动
+        particles.push(makeParticle(-20 + Math.random() * cw * 0.12, ch * (0.25 + Math.random() * 0.5), 20));
+      }
+    } else {
+      spawnAcc = 0;
+    }
+
+    ctx.clearRect(0, 0, cw, ch);
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += (p.vy + Math.sin(now / 450 + p.seed) * p.wobble * 18) * dt;
+      if (p.x > cw + 30 || p.y < -20 || p.y > ch + 20) {
+        particles.splice(i, 1);
+        continue;
+      }
+      const life = Math.min(1, p.x / 70) * Math.min(1, (cw + 30 - p.x) / 80);
+      const a = p.alpha * Math.max(0, life);
+      if (p.star) drawStar(p.x, p.y, p.size, p.color, a);
+      else drawDot(p.x, p.y, p.size * 0.62, p.color, a);
+    }
+
+    // ---------- 图层 B：Token 进度条内部流动 ----------
+    // 每个粒子到达进度条右边缘时，转换为“右端喷涌粒子”并移交给下一层
+    // 图层 1：Token 进度条内部，星星和小点从左侧慢慢流向右端
+    tokenFlowCtx.clearRect(0, 0, tokenFlowCw, tokenFlowCh);
+    for (let i = starFlow.length - 1; i >= 0; i--) {
+      const s = starFlow[i];
+      s.age += dt;
+      s.x += s.vx * dt;
+      s.rotation += s.rotVel * dt;
+      const y = s.baseY + Math.sin(s.age * 2.2 + s.seed) * 6;
+      if (s.x >= tokenFlowCw - 2) {
+        leakParticles.push(makeLeakStarOrDot(leakBar.right - 2, leakBar.top + y, s.color, s.size, s.kind));
+        starFlow.splice(i, 1);
+        continue;
+      }
+      const alpha = s.alpha * Math.min(1, s.age / 0.55);
+      if (s.kind === 'dot') drawGlowDot(tokenFlowCtx, s.x, y, s.size, s.color, alpha);
+      else drawGlowStar(tokenFlowCtx, s.x, y, s.size, s.color, s.rotation, alpha);
+    }
+
+    // ---------- 图层 C：Token 右端喷涌 / 重力下落 ----------
+    // 根据粒子类型分别画字母、星星或小点；生命结束或飞出画布后回收
+    // 图层 2：从右端漏出的字母、星星和小点（浮在 Token 区域最上层）
+    leakCtx.clearRect(0, 0, leakCw, leakCh);
+    for (let i = leakParticles.length - 1; i >= 0; i--) {
+      const p = leakParticles[i];
+      p.age += dt;
+      p.vy += p.gravity * dt;
+      p.x += (p.vx + Math.sin(p.age * 3.6 + p.seed) * 26) * dt;
+      p.y += p.vy * dt;
+      p.rotation += p.rotVel * dt;
+      if (p.age >= p.life || p.y > leakCh + 40 || p.x < -60 || p.x > leakCw + 60) {
+        leakParticles.splice(i, 1);
+        continue;
+      }
+      const t = p.age / p.life;
+      const alpha = p.alpha * Math.min(1, (1 - t) * 2.4);
+      if (p.kind === 'star') drawGlowStar(leakCtx, p.x, p.y, p.size, p.color, p.rotation, alpha);
+      else if (p.kind === 'dot') drawGlowDot(leakCtx, p.x, p.y, p.size, p.color, alpha);
+      else drawLeakLetter(p, alpha);
+    }
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  updateUI(3);
+})();
+</script>
+</body>
+</html>
