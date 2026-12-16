@@ -1,0 +1,11 @@
+12 月 16 日：Linux 命令入门
+学习任务	必须掌握的内容
+文件目录	ls、cd、pwd
+ls--列出当前目录下所有非隐藏文件和文件夹
+    
+cd--
+文件操作	cp、mv、rm、mkdir
+文件查看	cat、less、head、tail
+文件搜索	find、grep
+文件信息	file、strings
+文件权限	chmod、ls -l
